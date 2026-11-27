@@ -33,12 +33,17 @@ Then open Grafana at `http://localhost:3000`, go to **Explore**, switch the
 query editor to **Code** mode and run:
 
 ```
-{container="loki-grafana-logging-loki-1"}
+{platform="docker"}
 ```
 
-Log lines and a log volume chart for the Loki container appear. Alloy labels
-every container's logs with `container`, so you can query any container
-running on the same Docker host the same way.
+Logs from every container on the Docker host appear, along with a log volume
+chart. Alloy labels each stream with `platform="docker"` and a `container`
+label, so you can narrow the query to one container, for example
+`{container="loki-grafana-logging-loki-1"}`.
+
+![Log volume over time in Grafana Explore](docs/grafana-volume.png)
+
+![Container logs collected by Alloy in Grafana Explore](docs/grafana-logs.png)
 
 To stop everything:
 
