@@ -1,10 +1,13 @@
 # Loki + Grafana Logging Stack
 
+![Container CI](https://github.com/Faiz2468/loki-grafana-logging/actions/workflows/container.yml/badge.svg)
+
 A local log aggregation and monitoring stack on Docker Compose: **Grafana Alloy**
 collects container logs, **Grafana Loki** stores them, and **Grafana** queries,
 visualises and alerts on them. A small sample app generates realistic log
-traffic so the dashboard and alert have something to work on. It runs on free,
-open-source tooling with no cloud account.
+traffic so the dashboard and alert have something to work on. A GitHub Actions
+pipeline builds, scans and publishes the app's container image. It runs on
+free, open-source tooling with no cloud account.
 
 ## Stack
 
@@ -12,6 +15,7 @@ open-source tooling with no cloud account.
 - **[Grafana Alloy](https://grafana.com/docs/alloy/)** (v1.6.1) - collector that reads Docker container logs and ships them to Loki
 - **[Grafana](https://grafana.com/oss/grafana/)** (11.5.2) - query and visualisation UI, with the Loki data source, a dashboard and an alert rule all provisioned from files
 - **Sample app** (Python) - writes INFO, WARNING and ERROR request logs with random endpoints and latencies
+- **GitHub Actions + Trivy + GHCR** - CI pipeline that builds, vulnerability-scans and publishes the sample app image
 
 ## Architecture
 
@@ -78,6 +82,27 @@ To stop everything:
 docker compose down
 ```
 
+## CI/CD pipeline
+
+`.github/workflows/container.yml` runs whenever the sample app or the workflow
+file changes:
+
+1. Builds the sample app image from `app/Dockerfile`.
+2. Runs [Trivy](https://github.com/aquasecurity/trivy) and prints HIGH and
+   CRITICAL findings as a report.
+3. Fails the pipeline if Trivy finds a CRITICAL vulnerability that has a fix
+   available.
+4. On pushes to `main` only, publishes the image to the GitHub Container
+   Registry, tagged `latest` and with the commit SHA.
+
+Pull requests run the build and scan but never publish.
+
+The published image can be pulled with:
+
+```bash
+docker pull ghcr.io/faiz2468/loki-sample-app:latest
+```
+
 ## How it works
 
 - `docker-compose.yml` defines the four services. Loki and Grafana data live
@@ -91,6 +116,7 @@ docker compose down
   `grafana/dashboards/app-logs.json` load the dashboard at startup.
 - `grafana/provisioning/alerting/alert-rules.yml` defines the alert rule as
   code, so there is no manual setup in the UI.
+- `.github/workflows/container.yml` is the build, scan and publish pipeline.
 
 ## Limitations
 
@@ -104,3 +130,7 @@ docker compose down
   errors), so the numbers do not describe a real service.
 - The alert rule has no notification channel configured. It shows its state
   in Grafana only; a real setup would route alerts to email, Slack or a pager.
+- The pipeline's Trivy gate only fails on CRITICAL vulnerabilities with an
+  available fix, and the third-party actions are pinned to version tags, not
+  commit SHAs. A stricter setup would gate on HIGH as well and pin actions to
+  commit SHAs.
