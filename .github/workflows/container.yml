@@ -36,7 +36,7 @@ jobs:
           tags: sample-app:scan
 
       - name: Trivy report (HIGH and CRITICAL, informational)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: sample-app:scan
           severity: HIGH,CRITICAL
@@ -44,7 +44,7 @@ jobs:
           exit-code: "0"
 
       - name: Trivy gate (fail on CRITICAL)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: sample-app:scan
           severity: CRITICAL
