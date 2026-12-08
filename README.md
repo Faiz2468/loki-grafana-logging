@@ -2,27 +2,31 @@
 
 ![Container CI](https://github.com/Faiz2468/loki-grafana-logging/actions/workflows/container.yml/badge.svg)
 
-A local log aggregation and monitoring stack on Docker Compose: **Grafana Alloy**
-collects container logs, **Grafana Loki** stores them, and **Grafana** queries,
-visualises and alerts on them. A small sample app generates realistic log
-traffic so the dashboard and alert have something to work on. A GitHub Actions
-pipeline builds, scans and publishes the app's container image. It runs on
-free, open-source tooling with no cloud account.
+A local logging and metrics stack on Docker Compose: **Grafana Alloy** collects
+container logs, **Grafana Loki** stores them, **Prometheus** scrapes metrics
+from the sample app, and **Grafana** queries, visualises and alerts on both. A
+small sample app generates realistic log traffic and exposes request metrics so
+the dashboards and alerts have something to work on. A GitHub Actions pipeline
+builds, scans and publishes the app's container image. It runs on free,
+open-source tooling with no cloud account.
 
 ## Stack
 
-- **[Grafana Loki](https://grafana.com/oss/loki/)** (3.4.2) - log storage and query engine
-- **[Grafana Alloy](https://grafana.com/docs/alloy/)** (v1.6.1) - collector that reads Docker container logs and ships them to Loki
-- **[Grafana](https://grafana.com/oss/grafana/)** (11.5.2) - query and visualisation UI, with the Loki data source, a dashboard and an alert rule all provisioned from files
-- **Sample app** (Python) - writes INFO, WARNING and ERROR request logs with random endpoints and latencies
+- **[Grafana Loki](https://grafana.com/oss/loki/)** (3.7.11) - log storage and query engine
+- **[Grafana Alloy](https://grafana.com/docs/alloy/)** (v1.22.0) - collector that reads Docker container logs and ships them to Loki
+- **[Prometheus](https://prometheus.io/)** (v3.5.0) - scrapes and stores the sample app's metrics
+- **[Grafana](https://grafana.com/oss/grafana/)** (13.3.2) - query and visualisation UI, with the Loki and Prometheus data sources, two dashboards and two alert rules all provisioned from files
+- **Sample app** (Python) - writes INFO, WARNING and ERROR request logs with random endpoints and latencies, and exposes request count and latency metrics with `prometheus_client`
 - **GitHub Actions + Trivy + GHCR** - CI pipeline that builds, vulnerability-scans and publishes the sample app image
 
 ## Architecture
 
 ```
-sample-app + other containers --(logs via Docker socket)--> Alloy --(push API)--> Loki <--(LogQL)-- Grafana
-                                                                                                      |
-                                                                                          dashboard + alert rule
+sample-app + other containers --(logs via Docker socket)--> Alloy --(push API)--> Loki <--(LogQL)--+
+                                                                                                  |
+sample-app --(/metrics on :8000)<--(scrape every 15s)-- Prometheus <--(PromQL)--------------------+-- Grafana
+                                                                                                  |
+                                                                                  dashboards + alert rules
 ```
 
 ## Why Alloy and not Promtail
@@ -39,7 +43,8 @@ docker compose ps
 ```
 
 Give Grafana about 30 seconds to start, then open `http://localhost:3000`.
-Anonymous access is enabled, so no login is needed.
+Anonymous access is enabled, so no login is needed. Prometheus has its own UI
+at `http://localhost:9090`.
 
 ### Explore the raw logs
 
@@ -58,7 +63,7 @@ label, so you can narrow the query to one container, for example
 
 ![Container logs collected by Alloy in Grafana Explore](docs/grafana-logs.png)
 
-### Dashboard
+### Logs dashboard
 
 Open **Dashboards** and click **Sample App Logs**. It has five panels:
 error and warning counts for the selected time range, average latency per
@@ -70,11 +75,34 @@ aggregate them in one-minute buckets.
 
 ![Live log feed panel](docs/dashboard-logs.png)
 
-### Alert rule
+### Metrics dashboard
 
-Open **Alerting** and then **Alert rules**. The rule **High error count in
-sample app** runs every minute and fires when the sample app logs more than 30
-errors within 5 minutes (after staying above the threshold for 1 minute).
+Open **Dashboards** and click **Sample App Metrics**. It is built on the
+sample app's Prometheus metrics, `sample_app_requests_total` (a counter
+labelled by endpoint and status) and `sample_app_request_latency_seconds` (a
+histogram labelled by endpoint). Its four panels show:
+
+- request rate per endpoint
+- error ratio over 5 minutes
+- P95 latency per endpoint, using `histogram_quantile`
+- requests by status over 5 minutes
+
+![Sample App Metrics dashboard](docs/dashboard-metrics.png)
+
+### Alert rules
+
+Open **Alerting** and then **Alert rules**. Two rules run every minute:
+
+- **High error count in sample app** (log-based, Loki) fires when the sample
+  app logs more than 30 errors within 5 minutes, after staying above the
+  threshold for 1 minute.
+- **High error ratio in sample app (metrics)** (metrics-based, Prometheus)
+  fires when more than 15% of requests fail over 5 minutes, after staying above
+  the threshold for 2 minutes.
+
+The metrics rule was tested by temporarily lowering its threshold to 5%. It
+moved from inactive to pending to firing, and the threshold was then set back
+to 15%.
 
 To stop everything:
 
@@ -105,16 +133,20 @@ docker pull ghcr.io/faiz2468/loki-sample-app:latest
 
 ## How it works
 
-- `docker-compose.yml` defines the four services. Loki and Grafana data live
-  in named Docker volumes, so logs survive restarts.
-- `app/` holds the sample app and its Dockerfile.
+- `docker-compose.yml` defines the five services. Loki, Prometheus and Grafana
+  data live in named Docker volumes, so data survives restarts.
+- `app/` holds the sample app, its `requirements.txt` and its Dockerfile. The
+  app serves metrics on port 8000 inside the Compose network.
 - `alloy/config.alloy` discovers containers through the Docker socket, labels
   each log stream with the container name, and pushes it to Loki.
-- `grafana/provisioning/datasources/loki.yml` registers Loki as the default
-  Grafana data source with a fixed UID, so the alert rule can reference it.
-- `grafana/provisioning/dashboards/dashboards.yml` and
-  `grafana/dashboards/app-logs.json` load the dashboard at startup.
-- `grafana/provisioning/alerting/alert-rules.yml` defines the alert rule as
+- `prometheus/prometheus.yml` scrapes `sample-app:8000` every 15 seconds.
+- `grafana/provisioning/datasources/loki.yml` registers Loki (the default) and
+  Prometheus as Grafana data sources with fixed UIDs, so the alert rules can
+  reference them.
+- `grafana/provisioning/dashboards/dashboards.yml`,
+  `grafana/dashboards/app-logs.json` and `grafana/dashboards/app-metrics.json`
+  load the dashboards at startup.
+- `grafana/provisioning/alerting/alert-rules.yml` defines both alert rules as
   code, so there is no manual setup in the UI.
 - `.github/workflows/container.yml` is the build, scan and publish pipeline.
 
@@ -125,11 +157,14 @@ docker pull ghcr.io/faiz2468/loki-sample-app:latest
 - Alloy mounts the Docker socket read-only. That is needed to read container
   logs, but it is sensitive access and a production setup would restrict it.
 - Loki uses its default single-instance configuration with local filesystem
-  storage, which suits a demo but not production scale.
+  storage, which suits a demo but not production scale. Prometheus likewise
+  runs as a single instance with default retention.
 - The sample app produces synthetic traffic (random endpoints, latencies and
-  errors), so the numbers do not describe a real service.
-- The alert rule has no notification channel configured. It shows its state
-  in Grafana only; a real setup would route alerts to email, Slack or a pager.
+  errors), and its metrics are recorded by the same loop that writes the logs.
+  The numbers do not describe a real service.
+- Neither alert rule has a notification channel configured. They show their
+  state in Grafana only; a real setup would route alerts to email, Slack or a
+  pager.
 - The pipeline's Trivy gate only fails on CRITICAL vulnerabilities with an
   available fix, and the third-party actions are pinned to version tags, not
   commit SHAs. A stricter setup would gate on HIGH as well and pin actions to
