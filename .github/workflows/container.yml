@@ -15,56 +15,12 @@ permissions:
   contents: read
   packages: write
 
-env:
-  IMAGE: ghcr.io/faiz2468/loki-sample-app
-
 jobs:
-  build-scan-publish:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repo
-        uses: actions/checkout@v7
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Build image for scanning
-        uses: docker/build-push-action@v7
-        with:
-          context: ./app
-          load: true
-          tags: sample-app:scan
-
-      - name: Trivy report (HIGH and CRITICAL, informational)
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: sample-app:scan
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "0"
-
-      - name: Trivy gate (fail on CRITICAL)
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: sample-app:scan
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-
-      - name: Log in to GitHub Container Registry
-        if: github.event_name == 'push'
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push image
-        if: github.event_name == 'push'
-        uses: docker/build-push-action@v7
-        with:
-          context: ./app
-          push: true
-          tags: |
-            ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:${{ github.sha }}
+  container:
+    uses: Faiz2468/github-actions-reusable-workflows/.github/workflows/container-build-scan-push.yml@main
+    with:
+      image-name: ghcr.io/faiz2468/loki-sample-app
+      context: ./app
+      dockerfile: app/Dockerfile
+      severity: CRITICAL
+      push: ${{ github.event_name == 'push' }}
