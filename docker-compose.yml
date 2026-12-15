@@ -36,7 +36,7 @@ services:
       - prometheus
 
   prometheus:
-    image: prom/prometheus:v3.5.0
+    image: prom/prometheus:v3.17.0
     ports:
       - "9090:9090"
     volumes:
